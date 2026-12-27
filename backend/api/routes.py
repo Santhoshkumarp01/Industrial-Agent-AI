@@ -6,6 +6,7 @@ from collections import defaultdict
 
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from fastapi.responses import FileResponse, RedirectResponse
+from starlette.concurrency import run_in_threadpool
 
 from config import config
 from ingestion.ingestor import ingest_pdf
@@ -133,12 +134,9 @@ async def chat(request: ChatRequest) -> AnswerResponse:
             history_context = "=== PREVIOUS CONVERSATION ===\n" + "\n".join(history_lines) + "\n=== END PREVIOUS CONVERSATION ===\n\n"
             logger.info(f"[CHAT] Injecting {len(_session_history[request.session_id])} history turns")
 
-        # Compose the enriched query: history + current question
-        enriched_query = history_context + request.query if history_context else request.query
-
         # ── Retrieval ────────────────────────────────────────────────────────
         try:
-            chunks, retrieval_metadata = retrieve(
+            chunks, retrieval_metadata = await run_in_threadpool(retrieve,
                 query=request.query,  # retrieve on original query, not history-padded
                 equipment_tag=request.equipment_tag,
                 use_query_rewriting=True,
@@ -157,8 +155,9 @@ async def chat(request: ChatRequest) -> AnswerResponse:
 
         # ── Answer generation (with history injected into prompt) ────────────
         try:
-            answer_response, answer_metadata = generate_answer(
-                query=enriched_query,
+            answer_response, answer_metadata = await run_in_threadpool(generate_answer,
+                query=request.query,
+                history_context=history_context,
                 chunks=chunks,
                 confidence_score=confidence_score,
                 confidence_level=retrieval_metadata.get("confidence_level"),
@@ -170,7 +169,7 @@ async def chat(request: ChatRequest) -> AnswerResponse:
             raise HTTPException(status_code=500, detail=f"Answer generation error: {str(e)}")
 
         # ── Update session history (sliding window) ──────────────────────────
-        if request.session_id:
+        if request.session_id and not answer_metadata.get('generation_failed'):
             history = _session_history[request.session_id]
             history.append({"role": "user",      "content": request.query})
             history.append({"role": "assistant",  "content": answer_response.answer})

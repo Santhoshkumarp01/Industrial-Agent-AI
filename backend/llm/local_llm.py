@@ -25,7 +25,7 @@ ADAPTER_PATH    = os.getenv("LOCAL_MODEL_ADAPTER", "Santhoshkumarp/phi35-mainten
 USE_LOCAL_MODEL = os.getenv("USE_LOCAL_MODEL", "false").lower() == "true"
 LLM_API_PROVIDER = os.getenv("LLM_API_PROVIDER", "gemini")
 LLM_API_KEY = os.getenv("LLM_API_KEY", None)
-LLM_API_MODEL = os.getenv("LLM_API_MODEL", "gemini-2.0-flash-lite")
+LLM_API_MODEL = os.getenv("LLM_API_MODEL", "gemini-3.5-flash-lite").strip()
 LLM_API_BASE_URL = os.getenv("LLM_API_BASE_URL", None)
 
 # ── Detect which backend to use ──────────────────────────────────────────────
@@ -265,6 +265,7 @@ def _generate_openai(system_prompt: str, user_prompt: str, max_tokens: int) -> s
 def _generate_gemini(system_prompt: str, user_prompt: str, max_tokens: int) -> str:
     """Generate using Google Gemini API with retry logic."""
     import time
+    import re
     
     try:
         import google.generativeai as genai
@@ -276,13 +277,13 @@ def _generate_gemini(system_prompt: str, user_prompt: str, max_tokens: int) -> s
         )
         
         generation_config = {
-            "temperature": 0.7,
+            "temperature": 0.2,
             "max_output_tokens": max_tokens,
         }
         
         # Enhanced retry logic for rate limits and transient failures
         # Critical for demo/judging when multiple questions asked rapidly
-        max_retries = 3  # Increased from 2 to 3
+        max_retries = 2
         base_delay = 2   # Increased from 1s to 2s
         
         for attempt in range(max_retries):
@@ -299,10 +300,20 @@ def _generate_gemini(system_prompt: str, user_prompt: str, max_tokens: int) -> s
                 is_rate_limit = any(phrase in error_str for phrase in [
                     'rate limit', '429', 'quota', 'resource exhausted'
                 ])
+                is_transient = is_rate_limit or any(
+                    term in error_str for term in ('503', '502', '504', 'timeout', 'temporarily unavailable')
+                )
+                if not is_transient:
+                    raise
                 
                 if attempt < max_retries - 1:
                     # Exponential backoff for rate limits
                     delay = base_delay * (2 ** attempt) if is_rate_limit else base_delay
+                    retry_match = re.search(r'retry (?:in|after)\s+(\d+(?:\.\d+)?)s', error_str)
+                    if retry_match:
+                        delay = max(delay, float(retry_match.group(1)) + 1)
+                    if delay > 60:
+                        raise
                     logger.warning(
                         f"API attempt {attempt + 1}/{max_retries} failed " +
                         f"({'RATE LIMIT' if is_rate_limit else 'ERROR'}), " +

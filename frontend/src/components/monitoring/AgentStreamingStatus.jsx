@@ -8,8 +8,15 @@
  */
 import React from 'react'
 
-export default function AgentStreamingStatus({ updates }) {
-  if (!updates || updates.length === 0) return null
+export default function AgentStreamingStatus({ updates = [], state = 'running', machineName, onDismiss }) {
+  const visibleUpdates = ['root_cause', 'risk', 'maintenance'].map((agent) => {
+    const events = updates.filter((update) => update.agent === agent)
+    return events[events.length - 1] || {
+      agent, status: 'pending', type: 'pending',
+      message: state === 'running' ? 'Waiting for this stage' : 'This stage did not finish',
+    }
+  })
+  const error = [...updates].reverse().find((update) => update.type === 'error')
 
   return (
     <div style={{
@@ -24,6 +31,7 @@ export default function AgentStreamingStatus({ updates }) {
       <div style={{
         display: 'flex',
         alignItems: 'center',
+        flexWrap: 'wrap',
         gap: 8,
         marginBottom: 12,
         paddingBottom: 10,
@@ -40,7 +48,7 @@ export default function AgentStreamingStatus({ updates }) {
           fontWeight: 500,
           letterSpacing: '-0.01em'
         }}>
-          Multi-Agent Analysis
+          {machineName || 'Multi-Agent Analysis'}
         </span>
         <div style={{
           marginLeft: 'auto',
@@ -52,15 +60,27 @@ export default function AgentStreamingStatus({ updates }) {
           color: 'var(--accent-blue)',
           letterSpacing: '0.02em'
         }}>
-          IN PROGRESS
+          {state === 'complete' ? 'COMPLETE' : state === 'error' ? 'INTERRUPTED' : 'IN PROGRESS'}
         </div>
+        {state !== 'running' && onDismiss && (
+          <button type="button" onClick={onDismiss} aria-label="Dismiss analysis progress"
+            style={{ background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-secondary)', borderRadius: 4, padding: '4px 8px', cursor: 'pointer' }}>
+            Dismiss
+          </button>
+        )}
       </div>
 
       {/* Agent Updates */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {updates.map((update, index) => (
-          <AgentUpdate key={index} update={update} />
+      <div className="monitor-agent-details" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {visibleUpdates.map((update) => (
+          <AgentUpdate key={update.agent} update={update} />
         ))}
+        {error && <p role="alert" style={{ color: 'var(--status-critical)', margin: 0 }}>{error.message}</p>}
+      </div>
+      <div role="status" style={{ marginTop: 12, fontSize: 11, lineHeight: 1.5, color: 'var(--text-muted)' }}>
+        {state === 'running' ? 'Expand a stage to inspect its findings as the agents finish.'
+          : state === 'complete' ? 'Findings stay here until dismissed or a new run starts. The full result is in the chat.'
+          : 'The run was interrupted. Completed findings remain available for review.'}
       </div>
     </div>
   )
@@ -201,6 +221,8 @@ function AgentUpdate({ update }) {
         {hasData && (
           <button
             onClick={() => setExpanded(!expanded)}
+            aria-expanded={expanded}
+            aria-label={`${expanded ? 'Hide' : 'Show'} ${agentInfo?.label || 'agent'} findings`}
             style={{
               background: 'none',
               border: 'none',
@@ -258,7 +280,7 @@ function AgentUpdate({ update }) {
                   Root Cause
                 </div>
                 <div style={{ color: 'var(--text-primary)', lineHeight: 1.5 }}>
-                  {data.root_cause?.substring(0, 150)}{data.root_cause?.length > 150 ? '...' : ''}
+                  {data.root_cause}
                 </div>
               </div>
               <div style={{ 
@@ -419,7 +441,7 @@ function AgentUpdate({ update }) {
                   <span><strong style={{ color: 'var(--text-primary)' }}>{data.immediate_actions?.length || 0}</strong> immediate actions</span>
                   <span><strong style={{ color: 'var(--text-primary)' }}>{data.repair_steps?.length || 0}</strong> repair steps</span>
                 </div>
-                {data.immediate_actions?.slice(0, 2).map((action, i) => (
+                {data.immediate_actions?.map((action, i) => (
                   <div key={i} style={{ 
                     color: 'var(--text-secondary)', 
                     fontSize: 11, 
@@ -435,7 +457,7 @@ function AgentUpdate({ update }) {
                     }}>
                       {i + 1}.
                     </span>
-                    {action.substring(0, 80)}{action.length > 80 ? '...' : ''}
+                    {action}
                   </div>
                 ))}
               </div>

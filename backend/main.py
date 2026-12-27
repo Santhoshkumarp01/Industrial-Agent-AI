@@ -3,6 +3,7 @@ import logging
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 
 from api.routes import router
 from api.sensor_routes import router as sensor_router
@@ -70,8 +71,15 @@ async def startup():
     print("✓ SQLite database initialized")
     
     # 3. Ensure Qdrant collection exists
-    ensure_collection()
-    print("✓ Qdrant collection ready")
+    try:
+        await run_in_threadpool(ensure_collection)
+        print("✓ Qdrant collection ready")
+    except Exception:
+        logging.getLogger(__name__).exception(
+            "Qdrant initialization failed; starting with document search unavailable. "
+            "Reactivate or replace the cluster, update QDRANT_URL/QDRANT_API_KEY, "
+            "then restart the backend."
+        )
 
     # 4. DISABLED: Index historical incidents.json - not needed for demo
     # Historical knowledge is now in the uploaded PDFs
@@ -180,4 +188,18 @@ async def root() -> dict:
 
 @app.get("/health")
 async def health() -> dict:
-    return {"status": "ok"}
+    from vectorstore.qdrant_store import get_client
+    from config import config
+
+    try:
+        client = await run_in_threadpool(get_client)
+        await run_in_threadpool(client.get_collection, config.QDRANT_COLLECTION)
+        await run_in_threadpool(client.get_collection, f"{config.QDRANT_COLLECTION}_parents")
+    except Exception:
+        return {
+            "status": "degraded",
+            "qdrant": "unavailable",
+            "detail": "Document search requires Qdrant. Check the cluster status and "
+                      "QDRANT_URL/QDRANT_API_KEY, then restart the backend.",
+        }
+    return {"status": "ok", "qdrant": "available"}

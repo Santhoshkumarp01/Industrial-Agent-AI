@@ -11,10 +11,10 @@ class Config:
     """Application configuration loaded from environment variables."""
     
     # --- Qdrant ---
-    QDRANT_API_KEY = os.getenv("QDRANT_API_KEY", None)
+    QDRANT_API_KEY = os.getenv("QDRANT_API_KEY", "").strip() or None
     
     # --- Qdrant connection ---
-    QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
+    QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333").strip()
     QDRANT_COLLECTION = "maintenance_docs"
 
     # --- Vector dimensions ---

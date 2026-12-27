@@ -63,7 +63,13 @@ def _fetch_parent_sections(child_chunks: List[RetrievedChunk]) -> List[Retrieved
         
         # Convert parent data to RetrievedChunk format
         parent_chunks = []
-        for parent_id, parent_data in parents_map.items():
+        # Preserve cross-encoder order and scores; database scroll order is arbitrary.
+        ordered_parents = {}
+        for child in child_chunks:
+            if child.parent_id in parents_map:
+                ordered_parents.setdefault(child.parent_id, child)
+        for parent_id, child in ordered_parents.items():
+            parent_data = parents_map[parent_id]
             import json
             
             bbox = parent_data.get("bbox", [0, 0, 0, 0])
@@ -80,7 +86,7 @@ def _fetch_parent_sections(child_chunks: List[RetrievedChunk]) -> List[Retrieved
                 page_number=parent_data.get("page_number", 0),
                 bbox=tuple(bbox),
                 section_heading=parent_data.get("section_heading", ""),
-                relevance_score=0.95,  # High relevance since child matched
+                relevance_score=child.relevance_score,
                 citation_ref="",  # Will be assigned later
                 parent_id=None,
             )

@@ -232,9 +232,8 @@ def rewrite_query(query: str, use_variations: bool = True) -> List[str]:
         logger.info("Exact manual question detected - original query prioritized, limited variations")
         
         # Only add 2-3 targeted variations that preserve key terms
-        if use_variations:
-            variations = _generate_query_variations(query)
-            queries.extend(variations[:2])  # Limit to 2 variations max
+        # Exact manual questions already contain the search anchors. Generic
+        # motor-fault expansions introduce unrelated troubleshooting sections.
         
         # Deduplicate and return early
         queries = list(dict.fromkeys(queries))

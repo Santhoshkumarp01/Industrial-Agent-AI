@@ -97,7 +97,10 @@ def ensure_collection(force_recreate: bool = False) -> None:
         existing = [c.name for c in client.get_collections().collections]
     except Exception as e:
         logger.error(f"Failed to get collections list: {e}")
-        existing = []
+        raise RuntimeError(
+            "Qdrant is unavailable. Check QDRANT_URL and QDRANT_API_KEY, "
+            "and reactivate or replace the cluster in Qdrant Cloud."
+        ) from e
 
     # Child chunks collection (embedded, searchable)
     collection_exists = config.QDRANT_COLLECTION in existing
@@ -108,8 +111,7 @@ def ensure_collection(force_recreate: bool = False) -> None:
             client.get_collection(config.QDRANT_COLLECTION)
             logger.info(f"✓ Verified collection exists: {config.QDRANT_COLLECTION}")
         except Exception as e:
-            logger.warning(f"Collection listed but not accessible: {e}. Recreating...")
-            collection_exists = False
+            raise RuntimeError("Unable to verify the existing Qdrant collection.") from e
     
     if not collection_exists or force_recreate:
         # Delete existing if force recreate

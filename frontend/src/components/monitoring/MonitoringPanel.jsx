@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
+import './monitoring.css'
 import EquipmentCard from './EquipmentCard'
 import SensorChart from './SensorChart'
 import AlertBanner from './AlertBanner'
@@ -33,6 +34,10 @@ export default function MonitoringPanel({ sensorHook, chatHook, documentsHook })
   const [backendMachineLogs, setBackendMachineLogs] = useState({})
   const [streamingUpdates, setStreamingUpdates] = useState([]) // Agent progress updates
   const analyzingIdRef = useRef(null) // tracks the "analyzing..." message id so we can replace it
+
+  const [analysisState, setAnalysisState] = useState('idle')
+  const [analysisMachine, setAnalysisMachine] = useState('')
+  const analysisRunningRef = useRef(false)
 
   const lastUpdated = new Date()
   const topAlert = alerts[0] || null
@@ -84,8 +89,11 @@ export default function MonitoringPanel({ sensorHook, chatHook, documentsHook })
 
   // ── Run analysis with streaming progress updates ─────────────────────────
   const runAnalysis = async (machineTag, machineName) => {
-    if (isAnalyzing) return
+    if (analysisRunningRef.current) return
+    analysisRunningRef.current = true
     setIsAnalyzing(true)
+    setAnalysisState('running')
+    setAnalysisMachine(machineName)
     setStreamingUpdates([]) // Clear previous updates
 
     // Show streaming status component in chat
@@ -126,12 +134,17 @@ export default function MonitoringPanel({ sensorHook, chatHook, documentsHook })
 
       // Stream the analysis with real-time updates
       const updates = []
+      let completed = false
       for await (const update of runAnalysisStreaming(analysisRequest)) {
         updates.push(update)
         setStreamingUpdates([...updates])
 
+        if (update.type === 'error') throw new Error(update.message || 'Analysis failed')
+
         // If complete, show final result
         if (update.type === 'complete') {
+          completed = true
+          setAnalysisState('complete')
           chatHook?.replaceAnalyzingMessage(streamingId, {
             ...update.data,
             logbook_entry_id: update.data.logbook_entry_id,
@@ -141,12 +154,15 @@ export default function MonitoringPanel({ sensorHook, chatHook, documentsHook })
         }
       }
 
+      if (!completed) throw new Error('Analysis stream ended before completion. Please retry.')
     } catch (err) {
+      setAnalysisState('error')
+      setStreamingUpdates((previous) => [...previous, { type: 'error', message: err.message }])
       console.error('Analysis failed:', err)
       chatHook?.replaceAnalyzingWithError(streamingId, `Analysis failed for ${machineName}: ${err.message}`)
     } finally {
       setIsAnalyzing(false)
-      setStreamingUpdates([])
+      analysisRunningRef.current = false
     }
   }
 
@@ -189,10 +205,10 @@ export default function MonitoringPanel({ sensorHook, chatHook, documentsHook })
   }
 
   return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'row', overflow: 'hidden', minWidth: 0 }}>
+    <div className="monitor-workspace">
 
       {/* ── Left: equipment dashboard ──────────────────────────────────── */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
+      <div className="monitor-dashboard">
 
         {/* Panel header */}
         <div style={{
@@ -314,8 +330,9 @@ export default function MonitoringPanel({ sensorHook, chatHook, documentsHook })
         <div style={{ flex: 1, overflowY: 'auto', padding: '12px 12px 0' }}>
 
           {/* Show streaming agent status when analysis is running */}
-          {isAnalyzing && streamingUpdates.length > 0 && (
-            <AgentStreamingStatus updates={streamingUpdates} />
+          {analysisState !== 'idle' && (
+            <AgentStreamingStatus updates={streamingUpdates} state={analysisState} machineName={analysisMachine}
+              onDismiss={() => { setAnalysisState('idle'); setStreamingUpdates([]) }} />
           )}
 
           <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--text-muted)', letterSpacing: '0.10em', marginBottom: 8, textTransform: 'uppercase' }}>
@@ -323,7 +340,7 @@ export default function MonitoringPanel({ sensorHook, chatHook, documentsHook })
           </div>
 
           {/* Equipment cards */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, marginBottom: 16 }}>
+          <div className="monitor-equipment-grid">
             {EQUIPMENT_LIST.map((e) => {
               const equip = equipmentData[e.id]
               const machineLogData = backendMachineLogs[e.id]
@@ -363,14 +380,7 @@ export default function MonitoringPanel({ sensorHook, chatHook, documentsHook })
       {/* ── Right: Monitor AI chat (always visible, separate history) ──── */}
       <div
         data-tour="monitor-chat"
-        style={{
-          width: 400,
-          flexShrink: 0,
-          borderLeft: '1px solid var(--border)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-        }}
+        className="monitor-chat"
       >
         <MonitorChatPanel
           chatHook={chatHook}
