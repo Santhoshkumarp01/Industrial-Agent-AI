@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import './monitoring.css'
+import { stageDisplayDelay } from '../../utils/incidentContext'
 import EquipmentCard from './EquipmentCard'
 import SensorChart from './SensorChart'
 import AlertBanner from './AlertBanner'
@@ -37,6 +38,7 @@ export default function MonitoringPanel({ sensorHook, chatHook, documentsHook })
 
   const [analysisState, setAnalysisState] = useState('idle')
   const [analysisMachine, setAnalysisMachine] = useState('')
+  const [incident, setIncident] = useState(null)
   const analysisRunningRef = useRef(false)
 
   const lastUpdated = new Date()
@@ -88,12 +90,13 @@ export default function MonitoringPanel({ sensorHook, chatHook, documentsHook })
   }
 
   // ── Run analysis with streaming progress updates ─────────────────────────
-  const runAnalysis = async (machineTag, machineName) => {
+  const runAnalysis = async (machineTag, machineName, options = {}) => {
     if (analysisRunningRef.current) return
     analysisRunningRef.current = true
     setIsAnalyzing(true)
     setAnalysisState('running')
     setAnalysisMachine(machineName)
+    setIncident(null)
     setStreamingUpdates([]) // Clear previous updates
 
     // Show streaming status component in chat
@@ -131,11 +134,24 @@ export default function MonitoringPanel({ sensorHook, chatHook, documentsHook })
         severity: latestLog.severity || 'WARNING',  // Pass severity for RUL calculation
         fault_code: latestLog.fault_code !== '—' ? latestLog.fault_code : null  // Pass fault code
       }
+      const snapshot = {
+        machineTag, machineName, isDemo: Boolean(options.isDemo),
+        description: analysisRequest.alert_description, readings: analysisRequest.sensor_data,
+        severity: analysisRequest.severity, capturedAt: new Date().toISOString(),
+      }
+      setIncident(snapshot)
 
       // Stream the analysis with real-time updates
       const updates = []
       let completed = false
+      let previousStageTime = performance.now()
       for await (const update of runAnalysisStreaming(analysisRequest)) {
+        // Pace only presentation of real received events; never invent progress.
+        if (update.agent || update.type === 'complete') {
+          const delay = stageDisplayDelay(previousStageTime, performance.now())
+          if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay))
+          previousStageTime = performance.now()
+        }
         updates.push(update)
         setStreamingUpdates([...updates])
 
@@ -245,9 +261,7 @@ export default function MonitoringPanel({ sensorHook, chatHook, documentsHook })
                   selectEquipment(machineTag)
                   
                   // Wait and run analysis
-                  setTimeout(async () => {
-                    await runAnalysis(machineTag, machineName)
-                  }, 2000)
+                  await runAnalysis(machineTag, machineName, { isDemo: true })
                 } catch (err) {
                   console.error('Demo anomaly failed:', err)
                 }
@@ -271,7 +285,7 @@ export default function MonitoringPanel({ sensorHook, chatHook, documentsHook })
               onMouseLeave={(e) => {
                 if (!isAnalyzing) e.currentTarget.style.background = 'rgba(232,93,93,0.08)'
               }}
-              title="Inject demo vibration anomaly on Rolling Mill for testing"
+              title="Inject simulated vibration readings for the General Industrial Motor"
             >
               DEMO ANOMALY
             </button>
@@ -332,6 +346,7 @@ export default function MonitoringPanel({ sensorHook, chatHook, documentsHook })
           {/* Show streaming agent status when analysis is running */}
           {analysisState !== 'idle' && (
             <AgentStreamingStatus updates={streamingUpdates} state={analysisState} machineName={analysisMachine}
+              incident={incident}
               onDismiss={() => { setAnalysisState('idle'); setStreamingUpdates([]) }} />
           )}
 
@@ -386,6 +401,8 @@ export default function MonitoringPanel({ sensorHook, chatHook, documentsHook })
           chatHook={chatHook}
           isAnalyzing={isAnalyzing}
           onRunAnalysis={runAnalysis}
+          incident={incident}
+          agentUpdates={streamingUpdates}
         />
       </div>
 

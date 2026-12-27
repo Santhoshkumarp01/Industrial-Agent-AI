@@ -148,3 +148,40 @@ def test_gemini_does_not_retry_invalid_credentials():
             mod._generate_gemini('system', 'question', 800)
         sleep.assert_not_called()
         assert generate.call_count == 1
+
+
+def test_root_cause_heading_only_answer_is_not_blank():
+    mod = load('regression_root_agent', 'agents/root_cause_agent.py', {
+        'retrieval.retriever': adapter(retrieve=Mock()),
+        'llm.local_llm': adapter(generate=Mock()),
+    })
+    assert mod._extract_root_cause('**Root cause:**\nBearing misalignment') == 'Bearing misalignment'
+    assert mod._extract_root_cause('Root cause: Bearing wear') == 'Bearing wear'
+    assert mod._extract_root_cause('')
+
+
+def test_streaming_supplies_unit_labelled_sensor_values_to_diagnosis():
+    diagnose = Mock(return_value={
+        'root_cause': 'Misalignment', 'fault_description': 'High vibration',
+        'confidence': 0.7, 'diagnosis_mode': 'ai_analysis',
+    })
+    mod = load('regression_stream', 'agents/streaming_orchestrator.py', {
+        'agents.root_cause_agent': adapter(analyze_root_cause=diagnose),
+        'agents.risk_agent': adapter(analyze_risk=Mock()),
+        'agents.maintenance_agent': adapter(generate_maintenance_plan=Mock()),
+    })
+    mod._store_incident = Mock()
+    events = mod.run_analysis_streaming('motor-a', 'Motor A', 'Vibration', {
+        'vibration_mm_s': 9.4, 'bearing_temp_c': 85, 'motor_current_a': 0,
+        'lube_pressure_bar': 3.2,
+    }, 0.9, 'HIGH')
+    next(events)
+    next(events)
+    completed = next(events)
+    values = diagnose.call_args.kwargs['sensor_data']
+    assert values['vibration'] == 9.4
+    assert values['temperature'] == 85
+    assert values['current'] == 0
+    assert values['pressure'] == 3.2
+    assert completed['data']['diagnosis_mode'] == 'ai_analysis'
+    events.close()

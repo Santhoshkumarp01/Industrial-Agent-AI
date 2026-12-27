@@ -71,7 +71,7 @@ async def analyze_equipment_stream(request: AnalyzeRequest):
     Frontend can display these updates in real-time like Kiro's thinking process.
     """
     
-    async def event_generator():
+    def event_generator():
         """Generate SSE events from the streaming orchestrator."""
         try:
             for update in run_analysis_streaming(

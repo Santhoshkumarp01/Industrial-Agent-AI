@@ -53,6 +53,15 @@ def run_analysis_streaming(
     Final yield is the complete analysis result.
     """
     
+    # Preserve unit-labelled values for the UI and supply the agent vocabulary.
+    sensor_data = dict(sensor_data)
+    for name, unit_name in {
+        'vibration': 'vibration_mm_s', 'temperature': 'bearing_temp_c',
+        'current': 'motor_current_a', 'pressure': 'lube_pressure_bar',
+    }.items():
+        if sensor_data.get(name) is None and sensor_data.get(unit_name) is not None:
+            sensor_data[name] = sensor_data[unit_name]
+
     # Initialize
     incident_id = str(uuid.uuid4())
     timestamp = datetime.now().isoformat()
@@ -105,6 +114,7 @@ def run_analysis_streaming(
         "message": f"Root cause identified: {root_cause_result['root_cause'][:100]}{'...' if len(root_cause_result['root_cause']) > 100 else ''}",
         "data": {
             "root_cause": root_cause_result["root_cause"],
+            "diagnosis_mode": root_cause_result.get("diagnosis_mode", "unknown"),
             "fault_description": root_cause_result["fault_description"],
             "confidence": root_cause_result["confidence"],
             "evidence": root_cause_result.get("evidence_full", [])[:3],  # Use full citation objects for frontend

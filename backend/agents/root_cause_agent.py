@@ -20,6 +20,19 @@ from llm.local_llm import generate as llm_generate
 logger = logging.getLogger(__name__)
 
 
+def _extract_root_cause(text: str) -> str:
+    """Accept a labelled answer or the paragraph after a heading-only label."""
+    lines = [line.strip().strip('*# ').strip() for line in text.splitlines() if line.strip()]
+    for index, line in enumerate(lines):
+        if re.search(r'\broot cause\b|\bcause:', line, re.IGNORECASE):
+            value = line.split(':', 1)[1].strip(' *') if ':' in line else ''
+            if value:
+                return value
+            if index + 1 < len(lines):
+                return lines[index + 1]
+    return lines[0] if lines else 'Diagnosis unavailable; review the sensor readings and manual.'
+
+
 def analyze_root_cause(
     equipment_id: str,
     equipment_name: str,
@@ -127,6 +140,7 @@ Based on the sensor readings and available evidence, provide:
 
 Respond in plain text, not JSON. Be specific and cite the evidence if available."""
 
+    diagnosis_mode = 'ai_analysis'
     try:
         raw = llm_generate(
             system_prompt=SYSTEM_PROMPT,
@@ -143,10 +157,7 @@ Respond in plain text, not JSON. Be specific and cite the evidence if available.
         confidence = 0.75  # Default moderate confidence
         
         # Try to extract root cause from first line or paragraph
-        for line in lines:
-            if "root cause" in line.lower() or "cause:" in line.lower():
-                root_cause = line.split(':', 1)[-1].strip() if ':' in line else line.strip()
-                break
+        root_cause = _extract_root_cause(diagnosis_text)
         
         # Check if we have evidence - boost confidence
         if evidence_citations:
@@ -158,6 +169,7 @@ Respond in plain text, not JSON. Be specific and cite the evidence if available.
             
     except Exception as e:
         logger.error(f"Fine-tuned model inference failed: {e}")
+        diagnosis_mode = 'rule_based_fallback'
         # Fallback to rule-based diagnosis
         root_cause = "Unknown"
         confidence = 0.5
@@ -197,6 +209,7 @@ Respond in plain text, not JSON. Be specific and cite the evidence if available.
         "root_cause": root_cause,
         "fault_description": fault_description,
         "confidence": confidence,
+        "diagnosis_mode": diagnosis_mode,
         "evidence": evidence_citations,  # String refs for schema: ["[C1]", "[C2]"]
         "evidence_full": evidence_citations_full,  # Full objects for frontend
         "similar_incidents": similar_incidents

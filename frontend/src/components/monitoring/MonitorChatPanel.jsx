@@ -8,6 +8,7 @@
  */
 import React, { useRef, useEffect, useState } from 'react'
 import MessageBubble from '../chat/MessageBubble'
+import { incidentContext } from '../../utils/incidentContext'
 
 function EquipmentPromptCard({ prompt, onRunAnalysis, onQuickQuestion, isAnalyzing }) {
   const { machineName, severity, statusLine, latestLog } = prompt
@@ -128,11 +129,19 @@ function EquipmentPromptCard({ prompt, onRunAnalysis, onQuickQuestion, isAnalyzi
   )
 }
 
-export default function MonitorChatPanel({ chatHook, isAnalyzing, onRunAnalysis }) {
+export default function MonitorChatPanel({ chatHook, isAnalyzing, onRunAnalysis, incident, agentUpdates = [] }) {
   const { messages, isLoading, sendMessage } = chatHook
   const [inputValue, setInputValue] = useState('')
   const messagesEndRef = useRef(null)
   const textareaRef = useRef(null)
+  const latestData = (agent) => agentUpdates.filter((event) => event.agent === agent && event.type === 'agent_complete').at(-1)?.data
+  const diagnosis = latestData('root_cause')
+  const risk = latestData('risk')
+  const plan = latestData('maintenance')
+  const askIncident = (question) => {
+    if (isLoading || isAnalyzing) return
+    sendMessage(question, incident?.machineTag || null, incidentContext(incident, agentUpdates))
+  }
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -141,7 +150,7 @@ export default function MonitorChatPanel({ chatHook, isAnalyzing, onRunAnalysis 
   const handleSend = () => {
     const text = inputValue.trim()
     if (!text || isLoading || isAnalyzing) return
-    sendMessage(text, null)
+    askIncident(text)
     setInputValue('')
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
   }
@@ -161,7 +170,7 @@ export default function MonitorChatPanel({ chatHook, isAnalyzing, onRunAnalysis 
   }
 
   const handleQuickQuestion = (question) => {
-    sendMessage(question, null)
+    askIncident(question)
   }
 
   return (
@@ -180,7 +189,7 @@ export default function MonitorChatPanel({ chatHook, isAnalyzing, onRunAnalysis 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ fontSize: 13 }}>🤖</span>
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--accent-amber)', letterSpacing: '0.08em' }}>
-            AI ASSISTANT
+            INCIDENT ASSISTANT
           </span>
         </div>
         {isAnalyzing && (
@@ -192,6 +201,29 @@ export default function MonitorChatPanel({ chatHook, isAnalyzing, onRunAnalysis 
 
       {/* Messages */}
       <div style={{ flex: 1, overflowY: 'auto', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {incident && <section className="incident-brief" aria-label="Current incident summary">
+          <div className="analysis-eyebrow">{incident.isDemo ? 'SIMULATED SENSOR EVENT' : 'RECORDED SENSOR EVENT'}</div>
+          <h3>{incident.machineName}</h3>
+          <p>{incident.description}</p>
+          <div className="incident-readings">
+            {[
+              ['Vibration', incident.readings.vibration_mm_s, 'mm/s'],
+              ['Bearing temp', incident.readings.bearing_temp_c, '°C'],
+              ['Current', incident.readings.motor_current_a, 'A'],
+              ['Lube pressure', incident.readings.lube_pressure_bar, 'bar'],
+            ].map(([label, value, unit]) => <div key={label}><span>{label}</span><strong>{value != null ? `${value} ${unit}` : 'Not reported'}</strong></div>)}
+          </div>
+          <dl className="incident-outcomes">
+            <div><dt>Suspected cause</dt><dd>{diagnosis?.root_cause || (isAnalyzing ? 'Awaiting diagnosis…' : 'Not established')}</dd></div>
+            <div><dt>Priority</dt><dd>{risk ? `${risk.risk_level} · action window ${risk.urgency_hours}h` : 'Awaiting risk assessment'}</dd></div>
+            <div><dt>First action</dt><dd>{plan?.immediate_actions?.[0] || 'Awaiting maintenance plan'}</dd></div>
+          </dl>
+          {diagnosis?.diagnosis_mode === 'rule_based_fallback' && <p className="analysis-error">AI diagnosis was unavailable. This finding uses a rule-based fallback.</p>}
+          <div className="incident-followups">
+            {['Explain this diagnosis and its supporting evidence.', 'Which immediate action should the engineer review first?'].map((question) => <button key={question} disabled={isLoading || isAnalyzing} onClick={() => askIncident(question)}>{question}</button>)}
+          </div>
+          <small>Questions use this captured incident and the matching equipment manual. Findings require engineering review.</small>
+        </section>}
         {messages.map((msg) => {
           if (msg.isEquipmentPrompt) {
             return (
@@ -221,7 +253,7 @@ export default function MonitorChatPanel({ chatHook, isAnalyzing, onRunAnalysis 
             value={inputValue}
             onChange={handleTextareaChange}
             onKeyDown={handleKeyDown}
-            placeholder="Ask about machine faults, procedures..."
+            placeholder={incident ? `Ask about this ${incident.machineName} incident…` : 'Select equipment or run a demo to investigate…'}
             rows={1}
             disabled={isAnalyzing}
             style={{

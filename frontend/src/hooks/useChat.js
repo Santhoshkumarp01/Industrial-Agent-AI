@@ -21,14 +21,9 @@ const WELCOME_MESSAGE = {
 const MONITOR_WELCOME_MESSAGE = {
   id: 'monitor-welcome',
   role: 'assistant',
-  content: 'Live Monitor Intelligence - Real-Time Equipment Monitoring\n\n' +
-    '3-Agent Diagnostic System for intelligent fault detection\n\n' +
-    'Agent Pipeline:\n' +
-    '1. Root Cause Analysis - Identifies failure patterns\n' +
-    '2. Risk Assessment - Predicts remaining useful life (RUL)\n' +
-    '3. Maintenance Planning - Generates action plans with spare parts\n\n' +
-    'Quick Start: Click "DEMO ANOMALY" to see AI analysis in action\n\n' +
-    'Real-time sensor data with automated fault detection and diagnostics.',
+  content: 'Select equipment to investigate its readings, or run a simulated anomaly.\n\n' +
+    'The workflow connects diagnosis, risk assessment, and a maintenance plan. The current incident summary and captured readings appear here, so follow-up questions stay tied to the same event.\n\n' +
+    'Demo readings are simulated. AI findings and rule-based estimates need engineering review.',
   citations: [],
   timestamp: new Date(),
 }
@@ -41,7 +36,7 @@ export const useChat = ({ isMonitor = false } = {}) => {
   const [abortController, setAbortController] = useState(null)
 
   const sendMessage = useCallback(
-    async (query, equipmentTag = null) => {
+    async (query, equipmentTag = null, incidentContext = '') => {
       if (!query.trim()) return
 
       const userMsg = {
@@ -61,7 +56,10 @@ export const useChat = ({ isMonitor = false } = {}) => {
       setAbortController(controller)
 
       try {
-        const data = await sendChatMessage(query, equipmentTag, sessionId, controller.signal)
+        const contextualQuery = incidentContext
+          ? `${query}\n\nIncident context (recorded observations and provisional findings; verify recommendations against the manual):\n${incidentContext}`
+          : query
+        const data = await sendChatMessage(contextualQuery, equipmentTag, sessionId, controller.signal)
 
         const assistantMsg = {
           id: uuidv4(),
